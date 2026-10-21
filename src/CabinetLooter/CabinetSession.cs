@@ -132,8 +132,15 @@ namespace CabinetLooter
             {
                 CabinetLooterPlugin.Debug("Could not read the saved heading offset: " + e.Message);
             }
-            return 0f;
+            return DefaultHeadingShift;
         }
+
+        /// <summary>
+        /// The shift as measured in game (SPT 4.1.x, 2026-10-21: "Headings shifted -1.75 to line up
+        /// with Border", the border_shadow sprite's 3 px transparent margin). Used until a
+        /// measurement is saved, so even the first cabinet after a fresh install starts lined up.
+        /// </summary>
+        private const float DefaultHeadingShift = -1.75f;
 
         private static void SaveHeadingShift(float shift)
         {
