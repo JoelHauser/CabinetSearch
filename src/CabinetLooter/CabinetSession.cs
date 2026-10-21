@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using EFT;
 using EFT.Interactive;
@@ -99,13 +101,51 @@ namespace CabinetLooter
         private const float ColumnSpacing = 8f;
         private const float MinColumnWidth = 132f;
 
+        /// <summary>One grid cell in UI units, as GridView lays them out.</summary>
+        private const float GridCellSize = 63f;
+
         /// <summary>
         /// How far every heading bar is slid sideways to line up with the grids' frames. Kept for
         /// the whole game, not per panel: every grid view comes from the one template, so the
         /// shift is the same for every cabinet, and a panel that starts with it never shows its
-        /// headings moving.
+        /// headings moving. Also saved to a file and read back at the next launch: it can only
+        /// be measured against a grid on screen, and vanilla hides a drawer's grid until it has
+        /// been searched, so on the first cabinet after launch the headings sat unshifted through
+        /// the whole first search and then jumped (reported on 1.0.2).
         /// </summary>
-        private static float _headingShift;
+        private static float _headingShift = LoadHeadingShift();
+
+        private static string HeadingShiftFile => Path.Combine(BepInEx.Paths.ConfigPath, "CabinetLooter.heading-offset.txt");
+
+        private static float LoadHeadingShift()
+        {
+            try
+            {
+                if (File.Exists(HeadingShiftFile)
+                    && float.TryParse(File.ReadAllText(HeadingShiftFile).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float shift)
+                    && Mathf.Abs(shift) <= 20f)
+                {
+                    return shift;
+                }
+            }
+            catch (Exception e)
+            {
+                CabinetLooterPlugin.Debug("Could not read the saved heading offset: " + e.Message);
+            }
+            return 0f;
+        }
+
+        private static void SaveHeadingShift(float shift)
+        {
+            try
+            {
+                File.WriteAllText(HeadingShiftFile, shift.ToString("R", CultureInfo.InvariantCulture));
+            }
+            catch (Exception e)
+            {
+                CabinetLooterPlugin.Debug("Could not save the heading offset: " + e.Message);
+            }
+        }
 
         /// <summary>When AlignHeadings next measures.</summary>
         private float _nextAlignAt;
@@ -309,35 +349,44 @@ namespace CabinetLooter
             // One row per cabinet, its drawers side by side, so a whole cabinet (and a cluster of
             // up to four) is visible without scrolling. Columns share the visible width of the
             // scroll area (Content's parent): four 2x2 drawers need 126 px each, and the panel
-            // is about 630 px wide.
+            // is about 630 px wide. A column is never narrower than the widest drawer's grid
+            // (63 px a cell): with a container-size mod making drawers 4x4, the columns overlapped
+            // and items under the next drawer could not be clicked (reported on 1.0.2). Drawers
+            // that do not fit across then wrap onto another row of the same cabinet.
             float available = content.parent is RectTransform viewport ? viewport.rect.width - 8f : 0f;
             if (available < 300f)
             {
                 available = 600f;
             }
-            int perRow = Math.Max(1, _display.Max(e => e.DrawerIndex) + 1);
-            float columnWidth = Mathf.Max(MinColumnWidth, Mathf.Floor((available - ColumnSpacing * (perRow - 1)) / perRow));
+            int drawersPerCabinet = Math.Max(1, _display.Max(e => e.DrawerIndex) + 1);
+            float gridWidth = GridCellSize * _display.Max(e => e.Item.Grids.Length > 0 ? e.Item.Grids.Max(g => g.GridWidth) : 0);
+            float minColumnWidth = Mathf.Max(MinColumnWidth, gridWidth);
+            int perRow = Mathf.Clamp(Mathf.FloorToInt((available + ColumnSpacing) / (minColumnWidth + ColumnSpacing)), 1, drawersPerCabinet);
+            float columnWidth = Mathf.Max(minColumnWidth, Mathf.Floor((available - ColumnSpacing * (perRow - 1)) / perRow));
 
             TextMeshProUGUI fontSource = panel._containerName;
             int index = 0;
             Transform row = null;
+            int inRow = 0;
             for (int i = 0; i < _display.Count; i++)
             {
                 Entry entry = _display[i];
-                if (entry.DrawerIndex == 0)
+                if (entry.DrawerIndex == 0 || inRow >= perRow)
                 {
-                    if (i > 0)
+                    if (entry.DrawerIndex == 0 && i > 0)
                     {
                         AddDecoration(DrawerHeading.CreateSpacer(content, 10f), ref index);
                     }
-                    if (_cabinetCount > 1)
+                    if (entry.DrawerIndex == 0 && _cabinetCount > 1)
                     {
                         AddDecoration(DrawerHeading.CreateTitle(content, fontSource, available, "CABINET " + (entry.CabinetIndex + 1)), ref index);
                     }
                     GameObject rowObject = DrawerHeading.CreateRow(content, ColumnSpacing);
                     AddDecoration(rowObject, ref index);
                     row = rowObject.transform;
+                    inRow = 0;
                 }
+                inRow++;
 
                 Transform column = DrawerHeading.CreateColumn(row, columnWidth).transform;
                 entry.Heading = DrawerHeading.Create(column, fontSource, columnWidth, entry.IsOpened, () => HeadingClicked(entry));
@@ -384,7 +433,7 @@ namespace CabinetLooter
                 HideOverlay(_searchableView);
             }
 
-            CabinetLooterPlugin.Debug($"Showing {_display.Count} drawers from {_cabinetCount} cabinet(s), {perRow} to a row, columns {columnWidth:F0} wide.");
+            CabinetLooterPlugin.Debug($"Showing {_display.Count} drawers from {_cabinetCount} cabinet(s), {perRow} to a row, columns {columnWidth:F0} wide (widest grid {gridWidth:F0}).");
             foreach (Entry entry in _display)
             {
                 // What the drawer actually holds, straight from the item, whatever the panel shows.
@@ -601,6 +650,7 @@ namespace CabinetLooter
                 if (Mathf.Abs(gap - _headingShift) >= 0.01f)
                 {
                     _headingShift = gap;
+                    SaveHeadingShift(gap);
                     CabinetLooterPlugin.Debug($"Headings shifted {gap:F2} to line up with {leftmost.name} ({leftmost.GetType().Name}) of {entry.LogName}.");
                 }
                 break;

@@ -55,7 +55,6 @@ $built = Join-Path $root 'src\CabinetLooter\bin\Release\CabinetLooter.dll'
 # ---- zip -------------------------------------------------------------------------
 $entries = [ordered]@{
     'BepInEx/plugins/CabinetLooter.dll' = $built
-    'CabinetLooter-README.md'           = (Join-Path $root 'README.md')
 }
 
 $dist = Join-Path $root 'dist'

@@ -5,69 +5,29 @@ searches them one after another. Optional cluster mode adds the cabinets standin
 Client only, one BepInEx plugin. Repo https://github.com/JoelHauser/CabinetSearch.git (the mod is
 called Cabinet Looter, the repo CabinetSearch).
 
-## NEXT, on the home machine: build and pre-release 1.0.2 and 0.5.2
+## Latest: 1.0.3 / 0.5.3 (released 2026-10-21, not yet run in game)
 
-Joel asked (2026-10-07) for both as **GitHub pre-releases**, built at home. The fix for the heading
-jump (see the 1.0.1 paragraph under *State as it stands*) is committed and pushed on both branches:
-`main` 945a4a4 = **1.0.2**, `backport-4.0.x` a9f35e7 = **0.5.2**. It was written on a work machine
-that cannot build (no `H:` drive, `C:\HUH` is an unpatched 4.1.5 install, no 4.0.x client), so
-**it has never been compiled**. No `v1.0.2` or `v0.5.2` tag or release exists yet.
+1.0.1 and 1.0.2 / 0.5.2 are full releases. 1.0.3 (main) and 0.5.3 (backport-4.0.x) fix two
+sp-mod.com reports (mod 3103); neither fix has been seen in a raid:
 
-All in PowerShell, from the repo root:
+- **Drawers overlapped with bigger containers** (orion88, on 1.0.2, screenshot
+  https://ibb.co/Qj81Bn3X): with a container-size mod making drawers 4x4, the columns were still
+  panel width / drawers, so each grid ran under the next and those items could not be clicked.
+  `Build` now makes a column at least as wide as the widest drawer grid (`Grid.GridWidth` x 63,
+  the cell size `GridView` uses) and wraps drawers that do not fit onto another row of the same
+  cabinet. 2x2 cabinets lay out exactly as before (four columns of 149).
+- **Headings still jumped left once per launch** (wy189, 2026-10-11, on 1.0.2 and 0.5.2, "only
+  during the first search after launching the game"). Cause, from the decompiled
+  `SearchableItemView`: an unsearched drawer's grid is hidden until its search reveals it
+  (`ShowContents` hands it to the search view; `ShowGrids` runs only on `OnShowGrids`), and ours
+  are shown only once searched. On the first cabinet of a launch no grid is on screen, so
+  `MeasureHeadingShift` has nothing to measure, the headings sit at shift 0 and jump when the
+  first search ends; the static shift hid it for the rest of the session. The measured shift is
+  now saved to `BepInEx\config\CabinetLooter.heading-offset.txt` and loaded at launch, so the jump
+  can happen at most once per install. **Next step:** read that file after a raid and make its
+  value the default of `_headingShift`, so even the first cabinet ever is right.
 
-1. `git fetch`, then `git pull` on both `main` and `backport-4.0.x`. Check
-   `Get-Process EscapeFromTarkov -ErrorAction SilentlyContinue` first: `-Install` cannot replace the
-   DLL while the game runs (build without `-Install` if it is up).
-2. On `main`: `scripts\pack.ps1 -SPTPath H:\SPT4.1.X -Install` -> `dist\CabinetLooter-1.0.2.zip`.
-   On `backport-4.0.x`: `scripts\pack.ps1 -SPTPath H:\SPT2026` -> `dist\CabinetLooter-0.5.2-SPT4.0.x.zip`.
-   `dist\` is ignored, so both zips survive the branch switch. Go back to `main` afterwards.
-   **If either build fails, stop and fix it before releasing anything.** The change calls only
-   Unity's `LayoutRebuilder` and the mod's own members, and the backport cherry-pick conflicted
-   only on the version lines, so an error is most likely in the new code itself.
-3. Write each set of notes below to a file in UTF-8 **without BOM** (Windows PowerShell 5.1's
-   `Out-File`/here-string pipes add one; use `[IO.File]::WriteAllText(path, text,
-   (New-Object Text.UTF8Encoding $false))`), then:
-   ```
-   gh release create v1.0.2 dist\CabinetLooter-1.0.2.zip --target main --prerelease --title "Cabinet Looter 1.0.2" --notes-file <notes-1.0.2>
-   gh release create v0.5.2 dist\CabinetLooter-0.5.2-SPT4.0.x.zip --target backport-4.0.x --prerelease --title "Cabinet Looter 0.5.2 (SPT 4.0.x)" --notes-file <notes-0.5.2>
-   ```
-   `--target` is what puts each new tag on its own branch.
-4. Check with `gh release list` / `gh release view`: both marked Pre-release, each with its zip,
-   1.0.1 still Latest.
-5. Joel tests in raid: open a cabinet, the headings must appear in place and never move. Only
-   once Joel confirms, promote: `gh release edit v1.0.2 --prerelease=false --latest` and
-   `gh release edit v0.5.2 --prerelease=false`. Then rewrite this section as history. The mod
-   page on sp-mod.com (mod 3103) is Joel's to update, including any reply to wy189.
-
-Notes for **1.0.2**:
-
-```markdown
-**For SPT 4.1.x.** On SPT 4.0.x, use [0.5.2](https://github.com/JoelHauser/CabinetSearch/releases/tag/v0.5.2) instead.
-
-## Fixed
-
-- Drawer headings no longer jump a few pixels to the left just after a drawer is opened. They now appear lined up with their grids from the start. Thanks to wy189 for the report.
-
-## Install
-
-Unzip over your SPT folder, replacing the old version. Client only. Settings are in the F12 menu.
-```
-
-Notes for **0.5.2**:
-
-```markdown
-**For SPT 4.0.x.** On SPT 4.1.x, use [1.0.2](https://github.com/JoelHauser/CabinetSearch/releases/tag/v1.0.2) instead.
-
-The 1.0.2 fix, backported to SPT 4.0.x.
-
-## Fixed
-
-- Drawer headings no longer jump a few pixels to the left just after a drawer is opened. They now appear lined up with their grids from the start. Thanks to wy189 for the report.
-
-## Install
-
-Unzip over your SPT folder, replacing the old version. Client only. Settings are in the F12 menu.
-```
+`pack.ps1` no longer puts the README in the zip: Joel's rule, never ship a README inside a release zip.
 
 ## Releasing
 
