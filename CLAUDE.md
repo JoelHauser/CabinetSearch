@@ -5,10 +5,10 @@ searches them one after another. Optional cluster mode adds the cabinets standin
 Client only, one BepInEx plugin. Repo https://github.com/JoelHauser/CabinetSearch.git (the mod is
 called Cabinet Looter, the repo CabinetSearch).
 
-## Latest: 1.0.3 / 0.5.3 (released 2026-10-21, not yet run in game)
+## Latest: 1.0.3 / 0.5.3 (released 2026-10-21, heading fix confirmed in raid)
 
 1.0.1 and 1.0.2 / 0.5.2 are full releases. 1.0.3 (main) and 0.5.3 (backport-4.0.x) fix two
-sp-mod.com reports (mod 3103); neither fix has been seen in a raid:
+sp-mod.com reports (mod 3103). The heading fix is confirmed in raid; the 4x4 layout has not been seen in game:
 
 - **Drawers overlapped with bigger containers** (orion88, on 1.0.2, screenshot
   https://ibb.co/Qj81Bn3X): with a container-size mod making drawers 4x4, the columns were still
@@ -24,8 +24,7 @@ sp-mod.com reports (mod 3103); neither fix has been seen in a raid:
   `MeasureHeadingShift` has nothing to measure, the headings sit at shift 0 and jump when the
   first search ends; the static shift hid it for the rest of the session. The measured shift is
   now saved to `BepInEx\config\CabinetLooter.heading-offset.txt` and loaded at launch, so the jump
-  can happen at most once per install. **Next step:** read that file after a raid and make its
-  value the default of `_headingShift`, so even the first cabinet ever is right.
+  can happen at most once per install. The first release of 1.0.3 still jumped on the first cabinet of a fresh install (nothing saved yet); that run measured `Headings shifted -1.75 to line up with Border` (the border_shadow sprite has a 3 px transparent margin). `DefaultHeadingShift = -1.75` is now the starting value when no file is saved. Joel confirmed in raid on 2026-10-21, with the file moved away, that the headings no longer move; the live measurement matched within 0.01, so it logged no shift. v1.0.3 / v0.5.3 were re-tagged onto this code.
 
 `pack.ps1` no longer puts the README in the zip: Joel's rule, never ship a README inside a release zip.
 
