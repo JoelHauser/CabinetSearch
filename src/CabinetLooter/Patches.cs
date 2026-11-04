@@ -15,7 +15,7 @@ using HarmonyLib;
 namespace CabinetLooter
 {
     /// <summary>
-    /// Five hooks, each on the one place in the client where its job happens:
+    /// Six hooks, each on the one place in the client where its job happens:
     ///
     /// 1. <see cref="InteractionContextHelper.OnContainerOpen"/>, which every container's
     ///    Search/Open goes through, is where the cabinet is worked out.
@@ -26,6 +26,8 @@ namespace CabinetLooter
     /// 4. <see cref="SimpleStashPanel.Close"/> takes them away again.
     /// 5. <see cref="SearchableView.UpdateSearchState"/> re-shows the "unsearched" overlay over
     ///    the whole scroll area; it is hidden again while the cabinet is shown.
+    /// 6. <see cref="ItemUiContext.QuickFindAppropriatePlace"/> sends the player's items to the
+    ///    first loot-side container; the drawer with room is put first.
     ///
     /// Nothing here skips or replaces the game's code; every patch runs alongside it.
     /// </summary>
@@ -69,6 +71,11 @@ namespace CabinetLooter
             harmony.Patch(
                 Require(AccessTools.DeclaredMethod(typeof(SearchableView), nameof(SearchableView.method_2), Type.EmptyTypes)),
                 postfix: new HarmonyMethod(typeof(Patches), nameof(UpdateSearchStatePostfix)));
+
+            harmony.Patch(
+                Require(AccessTools.Method(typeof(ItemUiContext), nameof(ItemUiContext.QuickFindAppropriatePlace),
+                    new[] { typeof(ItemContextAbstractClass), typeof(TraderControllerClass), typeof(bool), typeof(bool), typeof(bool) })),
+                prefix: new HarmonyMethod(typeof(Patches), nameof(QuickFindPrefix)));
         }
 
         private static MethodInfo Require(MethodInfo method)
@@ -125,6 +132,22 @@ namespace CabinetLooter
             catch (Exception e)
             {
                 CabinetLooterPlugin.Log.LogError("Could not hide the unsearched overlay: " + e);
+            }
+        }
+
+        private static void QuickFindPrefix(ItemUiContext __instance, ItemContextAbstractClass itemContext, TraderControllerClass controller)
+        {
+            try
+            {
+                CompoundItem[] ordered = CabinetSession.RightPanelItemsForMoving(itemContext.Item, controller);
+                if (ordered != null)
+                {
+                    RightPanelItemsRef(__instance) = ordered;
+                }
+            }
+            catch (Exception e)
+            {
+                CabinetLooterPlugin.Log.LogError("Could not choose a drawer for the quick move: " + e);
             }
         }
 

@@ -125,11 +125,17 @@ namespace CabinetLooter
         /// <summary>The player pressed the top bar's X: no more automatic searches this showing.</summary>
         private bool _chainStopped;
 
+        /// <summary>Drawers whose heading was clicked while the search slot was busy, oldest first.</summary>
+        private readonly List<Entry> _queue = new List<Entry>();
+
         private const float ColumnSpacing = 8f;
         private const float MinColumnWidth = 132f;
 
         /// <summary>One grid cell in UI units, as GridView lays them out.</summary>
         private const float GridCellSize = 63f;
+
+        /// <summary>A grid view's frame above its cells: a 2x2 drawer's view is 126 x 128.</summary>
+        private const float GridFrameHeight = 2f;
 
         /// <summary>
         /// How far every heading bar is slid sideways to line up with the grids' frames. Kept for
@@ -199,6 +205,8 @@ namespace CabinetLooter
         public SearchableItemItemClass OpenedItem => _display.First(e => e.IsOpened).Item;
 
         public CompoundItem[] AllItems => _searchOrder.Select(e => (CompoundItem)e.Item).ToArray();
+
+        private Player LocalPlayer => (_inventoryController as Player.PlayerInventoryController)?.Player_0;
 
         // ------------------------------------------------------------------ lifecycle
 
@@ -270,6 +278,41 @@ namespace CabinetLooter
             // Some other loot screen: a drawer that was being opened never showed.
             _pending = null;
             return null;
+        }
+
+        /// <summary>
+        /// From the ItemUiContext.QuickFindAppropriatePlace prefix. Vanilla only ever offers an item
+        /// from the player the first loot-side container, so Ctrl+click failed on a full opened
+        /// drawer however much room the others had. This puts the drawer that should take the item
+        /// first: the opened one if it has room, otherwise the next searched one that does. A drawer
+        /// not searched yet is passed over, as its grid is hidden and the item would vanish into it.
+        /// Returns null for an item coming out of the cabinet, or with no cabinet on screen.
+        /// </summary>
+        public static CompoundItem[] RightPanelItemsForMoving(Item item, TraderControllerClass controller)
+        {
+            CabinetSession current = _current;
+            if (current == null || current._searcher == null || current._searchOrder.Any(e => item.IsChildOf(e.Item)))
+            {
+                return null;
+            }
+
+            CompoundItem[] all = current.AllItems;
+            if (CanTake(item, controller, all[0]))
+            {
+                return all;
+            }
+            Entry other = current._searchOrder.Skip(1).FirstOrDefault(e => current._searcher.IsSearched(e.Item) && CanTake(item, controller, e.Item));
+            if (other == null)
+            {
+                return all;
+            }
+            return new CompoundItem[] { other.Item }.Concat(all.Where(i => i != other.Item)).ToArray();
+        }
+
+        private static bool CanTake(Item item, TraderControllerClass controller, CompoundItem drawer)
+        {
+            return InteractionsHandlerClass.QuickFindAppropriatePlace(item, controller, new[] { drawer },
+                InteractionsHandlerClass.EMoveItemOrder.MoveToAnotherSide, simulate: true).Succeeded;
         }
 
         /// <summary>From the SimpleStashPanel.Show postfix: the opened drawer is now on screen.</summary>
@@ -356,6 +399,7 @@ namespace CabinetLooter
             }
 
             _chainStopped = false;
+            _queue.Clear();
             _panel = panel;
             _searchableView = panel.GetComponent<SearchableView>();
             if (_searchableView != null && SearchButtonRef(_searchableView) != null)
@@ -422,7 +466,11 @@ namespace CabinetLooter
                 }
                 inRow++;
 
-                Transform column = DrawerHeading.CreateColumn(row, columnWidth).transform;
+                // A column keeps its grid's height from the start. The grid is hidden until its
+                // search reveals it, and without this each reveal pushed the rows below it down.
+                int gridRows = entry.Item.Grids.Length > 0 ? entry.Item.Grids.Max(g => g.GridHeight) : 0;
+                float gridHeight = gridRows > 0 ? GridCellSize * gridRows + GridFrameHeight : 0f;
+                Transform column = DrawerHeading.CreateColumn(row, columnWidth, gridHeight).transform;
                 entry.Heading = DrawerHeading.Create(column, fontSource, columnWidth, entry.IsOpened, () => HeadingClicked(entry));
 
                 if (entry.IsOpened)
@@ -625,14 +673,33 @@ namespace CabinetLooter
                 DumpLayout();
             }
 
-            if (CabinetLooterPlugin.AutoSearch.Value && !_chainStopped && CanStartSearch())
+            if (CanStartSearch())
             {
-                Entry next = _searchOrder.FirstOrDefault(e => !e.Started && !e.Stopped && !IsSearching(e) && NeedsSearch(e));
+                Entry next = NextSearch();
                 if (next != null)
                 {
+                    _queue.Remove(next);
                     StartSearch(next);
                 }
             }
+        }
+
+        /// <summary>
+        /// The drawer to search when the slot is free: a clicked heading first, then, unless the
+        /// chain is off or stopped, the next drawer in order.
+        /// </summary>
+        private Entry NextSearch()
+        {
+            _queue.RemoveAll(e => IsSearching(e) || !IsUnfinished(e));
+            if (_queue.Count > 0)
+            {
+                return _queue[0];
+            }
+            if (!CabinetLooterPlugin.AutoSearch.Value || _chainStopped)
+            {
+                return null;
+            }
+            return _searchOrder.FirstOrDefault(e => !e.Started && !e.Stopped && !IsSearching(e) && NeedsSearch(e));
         }
 
         /// <summary>
@@ -887,6 +954,7 @@ namespace CabinetLooter
                 return;
             }
 
+            SearchButton button = SearchButtonRef(_searchableView);
             DateTime startTime;
             if (active != null)
             {
@@ -900,11 +968,19 @@ namespace CabinetLooter
             }
             else
             {
+                // X was pressed and drawers are left. Vanilla hides the button once the opened drawer
+                // is done, which it usually is as it goes first, and SEARCH could not be pressed
+                // to carry on. Vanilla's refresh has already put the timer away.
+                if (button != null && _chainStopped && CabinetLooterPlugin.AutoSearch.Value && _searchOrder.Any(NeedsSearch))
+                {
+                    button.SetEnabled(true);
+                    button.gameObject.SetActive(true);
+                    button.SetSearchStatus(false);
+                }
                 return;
             }
 
             // The same three calls, in the same order, that vanilla makes for a running search.
-            SearchButton button = SearchButtonRef(_searchableView);
             if (button != null)
             {
                 button.SetEnabled(true);
@@ -923,10 +999,7 @@ namespace CabinetLooter
         /// </summary>
         private bool ChainHasNext()
         {
-            return CabinetLooterPlugin.AutoSearch.Value
-                   && !_chainStopped
-                   && CanStartSearch()
-                   && _searchOrder.Any(e => !e.Started && !e.Stopped && !IsSearching(e) && NeedsSearch(e));
+            return CanStartSearch() && NextSearch() != null;
         }
 
         /// <summary>
@@ -943,6 +1016,7 @@ namespace CabinetLooter
             if (!search)
             {
                 _chainStopped = true;
+                _queue.Clear();
                 foreach (Entry entry in _display)
                 {
                     if (!entry.IsOpened && IsSearching(entry))
@@ -952,6 +1026,10 @@ namespace CabinetLooter
                     }
                 }
                 CabinetLooterPlugin.Debug("Search stopped from the top bar; no more automatic searches this showing.");
+
+                // The refresh vanilla ran for the search it stopped still saw the chain running, and
+                // none may follow if nothing else was searching: the bar would stay on SEARCHING.
+                _searchableView?.method_2();
             }
             else
             {
@@ -975,7 +1053,7 @@ namespace CabinetLooter
             {
                 return false;
             }
-            Player player = (_inventoryController as Player.PlayerInventoryController)?.Player_0;
+            Player player = LocalPlayer;
             return player == null || (player.HealthController != null && player.HealthController.IsAlive);
         }
 
@@ -990,10 +1068,21 @@ namespace CabinetLooter
                 entry.Stopped = true;
                 _searcher.StopSearching(entry.Item.Id);
             }
-            else if (NeedsSearch(entry) && CanStartSearch())
+            else if (_queue.Remove(entry))
+            {
+                entry.Stopped = true;
+            }
+            else if (IsUnfinished(entry))
             {
                 entry.Stopped = false;
-                StartSearch(entry);
+                if (CanStartSearch())
+                {
+                    StartSearch(entry);
+                }
+                else
+                {
+                    _queue.Add(entry);
+                }
             }
         }
 
@@ -1003,6 +1092,37 @@ namespace CabinetLooter
             entry.WasSearching = true;
             CabinetLooterPlugin.Debug("Searching " + entry.LogName + " (" + entry.Container.Id + ").");
             _searcher.SearchContents(entry.Item);
+            SlideOpen(entry);
+        }
+
+        /// <summary>
+        /// Slides a drawer open as its search starts, with its sound, so a looted cabinet looks
+        /// looted. These are the door calls of MovementState.ExecuteDoorInteraction, without the
+        /// rest of it: that also stands a prone player up and plays the hands' interaction, once
+        /// for every drawer. Fika only sends doors through that route, so under Fika the other
+        /// players do not see these drawers move. Purely cosmetic, so a failure stops nothing.
+        /// </summary>
+        private void SlideOpen(Entry entry)
+        {
+            if (!CabinetLooterPlugin.SlideDrawersOpen.Value || entry.IsOpened || entry.Container == null
+                || entry.Container.DoorState != EDoorState.Shut)
+            {
+                return;
+            }
+            try
+            {
+                Player player = LocalPlayer;
+                if (player != null)
+                {
+                    entry.Container.SetUser(player);
+                    entry.Container.LockForInteraction();
+                    entry.Container.Interact(new InteractionResult(EInteractionType.Open));
+                }
+            }
+            catch (Exception e)
+            {
+                CabinetLooterPlugin.Log.LogError("Could not slide " + entry.LogName + " open: " + e);
+            }
         }
 
         private bool IsSearching(Entry entry)
@@ -1023,6 +1143,15 @@ namespace CabinetLooter
             return CabinetLooterPlugin.ResumePartial.Value && _searcher.ContainsUnknownItems(entry.Item);
         }
 
+        /// <summary>
+        /// Items still hidden, whatever the resume option says. The option only governs starting a
+        /// search by itself; a click on a drawer's heading always works.
+        /// </summary>
+        private bool IsUnfinished(Entry entry)
+        {
+            return !_searcher.IsSearched(entry.Item) || _searcher.ContainsUnknownItems(entry.Item);
+        }
+
         private void UpdateHeading(Entry entry, bool searching)
         {
             if (entry.Heading == null)
@@ -1033,6 +1162,10 @@ namespace CabinetLooter
             if (searching)
             {
                 entry.Heading.Set(entry.Label, "SEARCHING", DrawerHeading.SearchingColor);
+            }
+            else if (_queue.Contains(entry))
+            {
+                entry.Heading.Set(entry.Label, "QUEUED", DrawerHeading.QueuedColor);
             }
             else if (!_searcher.IsSearched(entry.Item))
             {

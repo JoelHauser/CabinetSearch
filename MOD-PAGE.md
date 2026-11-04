@@ -24,7 +24,8 @@ up side by side, and they get searched one after another.
 - All drawers of the cabinet in one loot window, each with its own grid
 - Searches them one by one at normal speed, using your Search and Attention skills
 - Each drawer shows its state: not searched, searching, empty, or how many items it holds
-- The SEARCHING bar stays up until the whole cabinet is done; X stops it
+- The SEARCHING bar stays up until the whole cabinet is done; X stops it, SEARCH carries on
+- Drawers slide open as they're searched, so a looted cabinet looks looted (can be turned off)
 - Close the window and come back later: it picks up where it left off
 - **Optional:** loot several cabinets standing side by side from one window (off by default)
 

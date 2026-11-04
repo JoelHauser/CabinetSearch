@@ -38,6 +38,7 @@ namespace CabinetLooter
     {
         public static readonly Color LabelColor = new Color(0.77f, 0.76f, 0.70f);
         public static readonly Color SearchingColor = new Color(0.90f, 0.78f, 0.35f);
+        public static readonly Color QueuedColor = new Color(0.75f, 0.70f, 0.50f);
         public static readonly Color NotSearchedColor = new Color(0.60f, 0.60f, 0.58f);
         public static readonly Color PartlyColor = new Color(0.90f, 0.55f, 0.25f);
         public static readonly Color EmptyColor = new Color(0.45f, 0.45f, 0.44f);
@@ -98,8 +99,8 @@ namespace CabinetLooter
             return go;
         }
 
-        /// <summary>One drawer: its heading above its grid, a fixed column wide.</summary>
-        public static GameObject CreateColumn(Transform parent, float width)
+        /// <summary>One drawer: its heading above its grid, a fixed column wide, with room for the grid while it is hidden.</summary>
+        public static GameObject CreateColumn(Transform parent, float width, float gridHeight)
         {
             var go = new GameObject("CabinetLooter Drawer", typeof(RectTransform));
             go.transform.SetParent(parent, false);
@@ -114,6 +115,7 @@ namespace CabinetLooter
             LayoutElement layout = go.AddComponent<LayoutElement>();
             layout.minWidth = width;
             layout.preferredWidth = width;
+            layout.minHeight = Height + column.spacing + gridHeight;
             return go;
         }
 

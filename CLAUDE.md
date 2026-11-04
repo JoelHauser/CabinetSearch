@@ -5,7 +5,32 @@ searches them one after another. Optional cluster mode adds the cabinets standin
 Client only, one BepInEx plugin. Repo https://github.com/JoelHauser/CabinetSearch.git (the mod is
 called Cabinet Looter, the repo CabinetSearch).
 
-## Latest: 1.0.3 / 0.5.3 (released 2026-10-21, heading fix confirmed in raid)
+## Next: 1.0.4 / 0.5.4 (committed, not released)
+
+Written 2026-11-03 from the decompiled client. 1.0.4 ran on Reserve the same day and Joel was happy
+with it: LogOutput.log has 6 cabinets shown (2 of them clusters), 14 searches and no mod errors, with
+slide and cluster mode on. The log has no top-bar X press, so X then SEARCH may not have been
+exercised, and it cannot show whether Ctrl+click fell through to another drawer. 0.5.4 is compiled
+against 4.0.x but has not been run. What each change is, and what is still worth checking:
+
+- **Drawers slide open as they are searched** (`SlideOpen`, setting on by default): the door calls
+  of `MovementState.ExecuteDoorInteraction` (`SetUser`, `LockForInteraction`, `Interact`), not
+  `Player.ExecuteInteraction`, which also stands a prone player up and plays the hands' interaction.
+  Fika's `FikaPlayer` only sends door packets from that route, so other players do not see these
+  drawers move. Check in game: the sound with four drawers, the prompt on a drawer opened this way,
+  and whether a Fika host's door sync puts them back.
+- **X then SEARCH**: vanilla hides the button once the opened drawer is done, so `ApplyTopBar` shows
+  it while `_chainStopped` and drawers are left. `SearchButtonToggled` also re-runs
+  `UpdateSearchState`, as the bar could stay on SEARCHING. Vanilla's own handler then runs
+  `SearchContents` on the finished opened drawer: from the code, a no-op that holds the slot briefly.
+- **Heading clicks**: work on a partly searched drawer with resume off (`IsUnfinished`), and queue if
+  the slot is busy (`_queue`, heading says QUEUED; a second click cancels).
+- **Rows no longer jump**: a column reserves its grid's height while the grid is hidden.
+- **Ctrl+click from the player** falls through to the next searched drawer with room: a prefix on
+  `ItemUiContext.QuickFindAppropriatePlace` reorders `_rightPanelItem`, as vanilla uses `.First()`.
+  Check with UIFixes on, which also patches that method.
+
+## Latest release: 1.0.3 / 0.5.3 (released 2026-10-21, heading fix confirmed in raid)
 
 1.0.1 and 1.0.2 / 0.5.2 are full releases. 1.0.3 (main) and 0.5.3 (backport-4.0.x) fix two
 sp-mod.com reports (mod 3103). The heading fix is confirmed in raid; the 4x4 layout has not been seen in game:
@@ -64,6 +89,8 @@ bodies line for line, unique parameter signature, or matching IL), not guessed f
 | `PlayerInventoryController.Player` | `Player_0` | only Player-typed field |
 | `DateTimeExtensions.UtcNow` | `EFTDateTimeClass.UtcNow` | |
 | `LayersMaskController` | `LayerMaskClass` | owner of `HighPolyWithTerrainMask` |
+| `ItemManipulator` | `InteractionsHandlerClass` | owner of `QuickFindAppropriatePlace` and `EMoveItemOrder` |
+| `Player.ExecuteInteraction` | `Player.vmethod_1` | same signature, same body |
 
 4.1 made the views' `[SerializeField]` fields public; in 4.0 they are private with the same names
 (`_searchButton`, `_searchTimer`, `_unsearchedPanel`, `_filterPanel`, `_simplePanel`,
