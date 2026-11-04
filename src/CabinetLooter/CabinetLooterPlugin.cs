@@ -22,13 +22,14 @@ namespace CabinetLooter
         public const string PluginName = "Cabinet Looter";
 
         /// <summary>Must match the csproj's Version. Two places, and they have to agree.</summary>
-        public const string PluginVersion = "1.0.3";
+        public const string PluginVersion = "1.0.4";
 
         internal static ManualLogSource Log;
 
         internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<bool> AutoSearch;
         internal static ConfigEntry<bool> ResumePartial;
+        internal static ConfigEntry<bool> SlideDrawersOpen;
         internal static ConfigEntry<bool> IncludeNeighbours;
         internal static ConfigEntry<float> NeighbourGap;
         internal static ConfigEntry<int> MaxCabinets;
@@ -60,6 +61,13 @@ namespace CabinetLooter
                 "A drawer whose search was interrupted (you closed the window, or stopped it) is "
                 + "searched again automatically when you reopen the cabinet. Vanilla makes you "
                 + "press Search yourself. Items already found stay found either way.");
+
+            SlideDrawersOpen = Config.Bind(
+                "1. General",
+                "Slide drawers open as they are searched",
+                true,
+                "Each drawer slides open, with its sound, when its search starts, so a looted cabinet "
+                + "looks looted. Off: only the drawer you opened moves, and the others stay shut.");
 
             IncludeNeighbours = Config.Bind(
                 "2. Cabinet clusters",
