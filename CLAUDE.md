@@ -5,7 +5,7 @@ searches them one after another. Optional cluster mode adds the cabinets standin
 Client only, one BepInEx plugin. Repo https://github.com/JoelHauser/CabinetSearch.git (the mod is
 called Cabinet Looter, the repo CabinetSearch).
 
-## Next: 1.0.4 / 0.5.4 (committed, not released)
+## Latest: 1.0.4 / 0.5.4 (released 2026-11-03)
 
 Written 2026-11-03 from the decompiled client. 1.0.4 ran on Reserve the same day and Joel was happy
 with it: LogOutput.log has 6 cabinets shown (2 of them clusters), 14 searches and no mod errors, with
@@ -30,7 +30,7 @@ against 4.0.x but has not been run. What each change is, and what is still worth
   `ItemUiContext.QuickFindAppropriatePlace` reorders `_rightPanelItem`, as vanilla uses `.First()`.
   Check with UIFixes on, which also patches that method.
 
-## Latest release: 1.0.3 / 0.5.3 (released 2026-10-21, heading fix confirmed in raid)
+## Previous: 1.0.3 / 0.5.3 (released 2026-10-21, heading fix confirmed in raid)
 
 1.0.1 and 1.0.2 / 0.5.2 are full releases. 1.0.3 (main) and 0.5.3 (backport-4.0.x) fix two
 sp-mod.com reports (mod 3103). The heading fix is confirmed in raid; the 4x4 layout has not been seen in game:
