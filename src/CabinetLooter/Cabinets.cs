@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using EFT.Interactive;
 using EFT.InventoryLogic;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace CabinetLooter
@@ -43,8 +44,10 @@ namespace CabinetLooter
         /// <summary>The "Drawer" container template. Every filing-cabinet drawer uses it.</summary>
         public const string DrawerTemplateId = "578f87b7245977356274f2cd";
 
-        private static readonly Collider[] OverlapBuffer = new Collider[128];
-        private static readonly RaycastHit[] RayBuffer = new RaycastHit[32];
+        // IL2CPP arrays, not C# ones: a C# array passed here is copied on the way in, and the
+        // NonAlloc calls would fill the copy while these stayed empty.
+        private static readonly Il2CppReferenceArray<Collider> OverlapBuffer = new Il2CppReferenceArray<Collider>(128);
+        private static readonly Il2CppStructArray<RaycastHit> RayBuffer = new Il2CppStructArray<RaycastHit>(32);
 
         public static bool IsDrawer(LootableContainer container)
         {
@@ -68,7 +71,7 @@ namespace CabinetLooter
         {
             return container != null
                    && container.ItemOwner != null
-                   && container.ItemOwner.RootItem is SearchableItem
+                   && container.ItemOwner.RootItem?.TryCast<SearchableItem>() != null
                    && container.gameObject.activeInHierarchy
                    && container.DoorState != EDoorState.Locked;
         }
@@ -95,7 +98,7 @@ namespace CabinetLooter
             }
 
             drawers = drawers
-                .OrderByDescending(d => DrawerBounds(d).center.y)
+                .OrderByDescending(d => UMath.Center(DrawerBounds(d)).y)
                 .ThenBy(d => d.name)
                 .ToList();
 
@@ -142,7 +145,7 @@ namespace CabinetLooter
                 search.Expand(gap * 2f);
 
                 int count = Physics.OverlapBoxNonAlloc(
-                    search.center, search.extents, OverlapBuffer, Quaternion.identity,
+                    UMath.Center(search), UMath.Extents(search), OverlapBuffer, UMath.QuaternionIdentity,
                     drawerMask, QueryTriggerInteraction.Collide);
                 if (count == OverlapBuffer.Length)
                 {
@@ -183,27 +186,27 @@ namespace CabinetLooter
                 }
             }
 
-            Vector3 origin = start.Bounds.center;
+            Vector3 origin = UMath.Center(start.Bounds);
             return cluster
                 .Take(1)
-                .Concat(cluster.Skip(1).OrderBy(c => (c.Bounds.center - origin).sqrMagnitude))
+                .Concat(cluster.Skip(1).OrderBy(c => UMath.SqrMagnitude((UMath.Sub(UMath.Center(c.Bounds), origin)))))
                 .Take(maxCabinets)
                 .ToList();
         }
 
         private static bool NothingBetween(Cabinet a, Cabinet b)
         {
-            Vector3 from = a.Bounds.center;
-            Vector3 to = b.Bounds.center;
-            Vector3 direction = to - from;
-            float distance = direction.magnitude;
+            Vector3 from = UMath.Center(a.Bounds);
+            Vector3 to = UMath.Center(b.Bounds);
+            Vector3 direction = UMath.Sub(to, from);
+            float distance = UMath.Magnitude(direction);
             if (distance < 0.001f)
             {
                 return true;
             }
 
             int count = Physics.RaycastNonAlloc(
-                from, direction / distance, RayBuffer, distance,
+                from, UMath.Div(direction, distance), RayBuffer, distance,
                 LayersMaskController.HighPolyWithTerrainMask, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < count; i++)
             {
@@ -223,12 +226,12 @@ namespace CabinetLooter
             {
                 return collider.bounds;
             }
-            return new Bounds(drawer.transform.position, Vector3.zero);
+            return new Bounds(drawer.transform.position, UMath.Vector3Zero);
         }
 
         public static string Describe(Cabinet cabinet)
         {
-            return cabinet.Root.name + " at " + cabinet.Bounds.center.ToString("F2")
+            return cabinet.Root.name + " at " + UMath.Center(cabinet.Bounds).ToString("F2")
                    + " (" + cabinet.Drawers.Count + " drawers)";
         }
     }

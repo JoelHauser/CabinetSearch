@@ -2,7 +2,10 @@ using System;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
+using SPTushonka.Reflection.Il2Cpp;
+using UnityEngine;
 
 namespace CabinetLooter
 {
@@ -16,15 +19,15 @@ namespace CabinetLooter
     /// for how a cabinet and its neighbours are found.
     /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-    public class CabinetLooterPlugin : BaseUnityPlugin
+    public class CabinetLooterPlugin : BasePlugin
     {
         public const string PluginGuid = "com.mybutthasarash.cabinetlooter";
         public const string PluginName = "Cabinet Looter";
 
         /// <summary>Must match the csproj's Version. Two places, and they have to agree.</summary>
-        public const string PluginVersion = "1.0.4";
+        public const string PluginVersion = "2.0.0";
 
-        internal static ManualLogSource Log;
+        internal static ManualLogSource Logger;
 
         internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<bool> AutoSearch;
@@ -35,9 +38,9 @@ namespace CabinetLooter
         internal static ConfigEntry<int> MaxCabinets;
         internal static ConfigEntry<bool> DebugLogging;
 
-        private void Awake()
+        public override void Load()
         {
-            Log = Logger;
+            Logger = Log;
 
             Enabled = Config.Bind(
                 "1. General",
@@ -108,25 +111,36 @@ namespace CabinetLooter
             catch (Exception e)
             {
                 harmony.UnpatchSelf();
-                Logger.LogError(PluginName + " " + PluginVersion
+                Log.LogError(PluginName + " " + PluginVersion
                                 + " could not apply its patches, so the game is unmodified: " + e);
                 return;
             }
 
-            Logger.LogInfo(PluginName + " " + PluginVersion + " loaded.");
-        }
+            // BasePlugin is not a MonoBehaviour on IL2CPP, so the per-frame tick lives on a small
+            // injected component instead of on the plugin itself.
+            Il2CppInjection.RegisterAll(typeof(CabinetLooterPlugin).Assembly, Log);
+            AddComponent<CabinetLooterRunner>();
 
-        private void Update()
-        {
-            CabinetSession.TickCurrent();
+            Log.LogInfo(PluginName + " " + PluginVersion + " loaded.");
         }
 
         internal static void Debug(string message)
         {
             if (DebugLogging != null && DebugLogging.Value)
             {
-                Log.LogInfo(message);
+                Logger.LogInfo(message);
             }
+        }
+    }
+
+    /// <summary>Drives <see cref="CabinetSession.TickCurrent"/> once a frame.</summary>
+    public class CabinetLooterRunner : MonoBehaviour
+    {
+        public CabinetLooterRunner(System.IntPtr pointer) : base(pointer) { }
+
+        private void Update()
+        {
+            CabinetSession.TickCurrent();
         }
     }
 }

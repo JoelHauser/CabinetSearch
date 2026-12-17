@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using System.Reflection;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using EFT;
 using EFT.HealthSystem;
 using EFT.InputSystem;
@@ -33,49 +35,31 @@ namespace CabinetLooter
     /// </summary>
     internal static class Patches
     {
-        private static readonly AccessTools.FieldRef<ItemUiContext, CompoundItem[]> RightPanelItemsRef =
-            AccessTools.FieldRefAccess<ItemUiContext, CompoundItem[]>("_rightPanelItem");
-
         public static void Apply(Harmony harmony)
         {
-            harmony.Patch(
-                Require(AccessTools.Method(typeof(InteractionContextHelper), nameof(InteractionContextHelper.OnContainerOpen),
-                    new[] { typeof(GamePlayerOwner), typeof(Action), typeof(LootableContainer), typeof(float) })),
-                prefix: new HarmonyMethod(typeof(Patches), nameof(OnContainerOpenPrefix)));
+            // SPT 5 / IL2CPP: overloads are picked by what they take rather than by an exact type
+            // list. The interop signatures use Il2CppSystem.Action and Il2CppReferenceArray<T>, and
+            // 1.3.5 already added a parameter to Configure and dropped one from Show; matching on
+            // the parameter that matters keeps the hooks on target when that drifts again.
+            new OnContainerOpenPatch(Require(AccessTools.Method(typeof(InteractionContextHelper), nameof(InteractionContextHelper.OnContainerOpen)))).Enable();
 
             // Configure has two overloads; this is the one that takes the loot side.
-            harmony.Patch(
-                Require(AccessTools.Method(typeof(ItemUiContext), nameof(ItemUiContext.Configure),
-                    new[]
-                    {
-                        typeof(ItemController), typeof(Profile), typeof(IEftSession), typeof(InsuranceCompany),
-                        typeof(Trader), typeof(IHealthController), typeof(CompoundItem[]), typeof(EItemUiContextType),
-                        typeof(ECursorResult), typeof(CompoundItem), typeof(InventoryEquipment), typeof(QuestController)
-                    })),
-                postfix: new HarmonyMethod(typeof(Patches), nameof(ConfigurePostfix)));
+            new ConfigurePatch(Require(Overload(typeof(ItemUiContext), nameof(ItemUiContext.Configure), "rightPanelItems"))).Enable();
 
-            harmony.Patch(
-                Require(AccessTools.Method(typeof(SimpleStashPanel), nameof(SimpleStashPanel.Show),
-                    new[]
-                    {
-                        typeof(CompoundItem), typeof(InventoryController), typeof(ItemContext), typeof(bool),
-                        typeof(SortingTable), typeof(SimpleStashPanel.EStashSearchAvailability),
-                        typeof(InventoryController), typeof(ItemsPanel.EItemsTab)
-                    })),
-                postfix: new HarmonyMethod(typeof(Patches), nameof(ShowPostfix)));
+            new ShowPatch(Require(Overload(typeof(SimpleStashPanel), nameof(SimpleStashPanel.Show), "itemContext"))).Enable();
 
-            harmony.Patch(
-                Require(AccessTools.DeclaredMethod(typeof(SimpleStashPanel), nameof(SimpleStashPanel.Close), Type.EmptyTypes)),
-                prefix: new HarmonyMethod(typeof(Patches), nameof(ClosePrefix)));
+            new ClosePatch(Require(AccessTools.DeclaredMethod(typeof(SimpleStashPanel), nameof(SimpleStashPanel.Close), Type.EmptyTypes))).Enable();
 
-            harmony.Patch(
-                Require(AccessTools.DeclaredMethod(typeof(SearchableView), nameof(SearchableView.UpdateSearchState), Type.EmptyTypes)),
-                postfix: new HarmonyMethod(typeof(Patches), nameof(UpdateSearchStatePostfix)));
+            new UpdateSearchStatePatch(Require(AccessTools.DeclaredMethod(typeof(SearchableView), nameof(SearchableView.UpdateSearchState), Type.EmptyTypes))).Enable();
 
-            harmony.Patch(
-                Require(AccessTools.Method(typeof(ItemUiContext), nameof(ItemUiContext.QuickFindAppropriatePlace),
-                    new[] { typeof(ItemContext), typeof(ItemController), typeof(bool), typeof(bool), typeof(bool) })),
-                prefix: new HarmonyMethod(typeof(Patches), nameof(QuickFindPrefix)));
+            new QuickFindPatch(Require(Overload(typeof(ItemUiContext), nameof(ItemUiContext.QuickFindAppropriatePlace), "itemContext"))).Enable();
+        }
+
+        /// <summary>The declared overload of <paramref name="name"/> that has a parameter called <paramref name="parameter"/>.</summary>
+        private static MethodInfo Overload(Type type, string name, string parameter)
+        {
+            return AccessTools.GetDeclaredMethods(type)
+                .FirstOrDefault(m => m.Name == name && m.GetParameters().Any(p => p.Name == parameter));
         }
 
         private static MethodInfo Require(MethodInfo method)
@@ -98,23 +82,23 @@ namespace CabinetLooter
             }
             catch (Exception e)
             {
-                CabinetLooterPlugin.Log.LogError("Could not work out the cabinet; this drawer opens as vanilla: " + e);
+                CabinetLooterPlugin.Logger.LogError("Could not work out the cabinet; this drawer opens as vanilla: " + e);
             }
         }
 
-        private static void ConfigurePostfix(ItemUiContext __instance, CompoundItem[] rightPanelItems)
+        private static void ConfigurePostfix(ItemUiContext __instance, Il2CppReferenceArray<CompoundItem> rightPanelItems)
         {
             try
             {
-                CompoundItem[] all = CabinetSession.RightPanelItemsFor(rightPanelItems);
+                CompoundItem[] all = CabinetSession.RightPanelItemsFor(rightPanelItems?.ToArray());
                 if (all != null)
                 {
-                    RightPanelItemsRef(__instance) = all;
+                    __instance._rightPanelItem = new Il2CppReferenceArray<CompoundItem>(all);
                 }
             }
             catch (Exception e)
             {
-                CabinetLooterPlugin.Log.LogError("Could not register the cabinet's drawers for quick move: " + e);
+                CabinetLooterPlugin.Logger.LogError("Could not register the cabinet's drawers for quick move: " + e);
             }
         }
 
@@ -131,7 +115,7 @@ namespace CabinetLooter
             }
             catch (Exception e)
             {
-                CabinetLooterPlugin.Log.LogError("Could not hide the unsearched overlay: " + e);
+                CabinetLooterPlugin.Logger.LogError("Could not hide the unsearched overlay: " + e);
             }
         }
 
@@ -142,12 +126,12 @@ namespace CabinetLooter
                 CompoundItem[] ordered = CabinetSession.RightPanelItemsForMoving(itemContext.Item, controller);
                 if (ordered != null)
                 {
-                    RightPanelItemsRef(__instance) = ordered;
+                    __instance._rightPanelItem = new Il2CppReferenceArray<CompoundItem>(ordered);
                 }
             }
             catch (Exception e)
             {
-                CabinetLooterPlugin.Log.LogError("Could not choose a drawer for the quick move: " + e);
+                CabinetLooterPlugin.Logger.LogError("Could not choose a drawer for the quick move: " + e);
             }
         }
 
@@ -159,8 +143,74 @@ namespace CabinetLooter
             }
             catch (Exception e)
             {
-                CabinetLooterPlugin.Log.LogError("Could not close the cabinet's drawers cleanly: " + e);
+                CabinetLooterPlugin.Logger.LogError("Could not close the cabinet's drawers cleanly: " + e);
             }
+        }
+
+        /// <summary>SPT 5: ModulePatch, one instance per target; forwards to the method that always did this.</summary>
+        private sealed class OnContainerOpenPatch : CabinetLooterTargetPatch
+        {
+            internal OnContainerOpenPatch(System.Reflection.MethodBase target) : base(target)
+            {
+            }
+
+            [SPTushonka.Reflection.Patching.PatchPrefix]
+            private static void Prefix(GamePlayerOwner owner, LootableContainer lootableContainer) => OnContainerOpenPrefix(owner, lootableContainer);
+        }
+
+        /// <summary>SPT 5: ModulePatch, one instance per target; forwards to the method that always did this.</summary>
+        private sealed class ConfigurePatch : CabinetLooterTargetPatch
+        {
+            internal ConfigurePatch(System.Reflection.MethodBase target) : base(target)
+            {
+            }
+
+            [SPTushonka.Reflection.Patching.PatchPostfix]
+            private static void Postfix(ItemUiContext __instance, Il2CppReferenceArray<CompoundItem> rightPanelItems) => ConfigurePostfix(__instance, rightPanelItems);
+        }
+
+        /// <summary>SPT 5: ModulePatch, one instance per target; forwards to the method that always did this.</summary>
+        private sealed class ShowPatch : CabinetLooterTargetPatch
+        {
+            internal ShowPatch(System.Reflection.MethodBase target) : base(target)
+            {
+            }
+
+            [SPTushonka.Reflection.Patching.PatchPostfix]
+            private static void Postfix(SimpleStashPanel __instance, CompoundItem item, ItemContext itemContext) => ShowPostfix(__instance, item, itemContext);
+        }
+
+        /// <summary>SPT 5: ModulePatch, one instance per target; forwards to the method that always did this.</summary>
+        private sealed class ClosePatch : CabinetLooterTargetPatch
+        {
+            internal ClosePatch(System.Reflection.MethodBase target) : base(target)
+            {
+            }
+
+            [SPTushonka.Reflection.Patching.PatchPrefix]
+            private static void Prefix(SimpleStashPanel __instance) => ClosePrefix(__instance);
+        }
+
+        /// <summary>SPT 5: ModulePatch, one instance per target; forwards to the method that always did this.</summary>
+        private sealed class UpdateSearchStatePatch : CabinetLooterTargetPatch
+        {
+            internal UpdateSearchStatePatch(System.Reflection.MethodBase target) : base(target)
+            {
+            }
+
+            [SPTushonka.Reflection.Patching.PatchPostfix]
+            private static void Postfix(SearchableView __instance) => UpdateSearchStatePostfix(__instance);
+        }
+
+        /// <summary>SPT 5: ModulePatch, one instance per target; forwards to the method that always did this.</summary>
+        private sealed class QuickFindPatch : CabinetLooterTargetPatch
+        {
+            internal QuickFindPatch(System.Reflection.MethodBase target) : base(target)
+            {
+            }
+
+            [SPTushonka.Reflection.Patching.PatchPrefix]
+            private static void Prefix(ItemUiContext __instance, ItemContext itemContext, ItemController controller) => QuickFindPrefix(__instance, itemContext, controller);
         }
     }
 }
