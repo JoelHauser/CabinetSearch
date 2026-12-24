@@ -812,14 +812,14 @@ namespace CabinetLooter
                 int height = UMath.RoundToInt(UMath.Height(area));
                 if (texture != null && width > 0 && height > 0)
                 {
-                    RenderTexture target = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+                    // EFT 1.3.5 was built without Graphics.Blit(source, dest, scale, offset), so copy the
+                    // whole texture and read the sprite's middle row at its place in it.
+                    RenderTexture target = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
                     RenderTexture previous = RenderTexture.active;
-                    Graphics.Blit(texture, target,
-                        new Vector2 { x = UMath.Width(area) / texture.width, y = UMath.Height(area) / texture.height },
-                        new Vector2 { x = UMath.X(area) / texture.width, y = UMath.Y(area) / texture.height });
+                    Graphics.Blit(texture, target);
                     RenderTexture.active = target;
                     var row = new Texture2D(width, 1, TextureFormat.RGBA32, false);
-                    row.ReadPixels(new Rect(0, height / 2, width, 1), 0, 0);
+                    row.ReadPixels(new Rect(UMath.RoundToInt(UMath.X(area)), UMath.RoundToInt(UMath.Y(area)) + height / 2, width, 1), 0, 0);
                     RenderTexture.active = previous;
                     RenderTexture.ReleaseTemporary(target);
                     Color32[] pixels = row.GetPixels32();
